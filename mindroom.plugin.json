@@ -1,0 +1,5 @@
+{
+  "name": "compaction-export",
+  "mindroom_plugin_api": "1.40",
+  "hooks_module": "hooks.py"
+}
