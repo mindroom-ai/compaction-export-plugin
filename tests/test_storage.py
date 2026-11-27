@@ -63,16 +63,23 @@ def test_normalize_compacted_at_formats_and_fallback() -> None:
     expected = (datetime(2026, 11, 27, 18, 30, 5, tzinfo=UTC), "2026-11-27T18:30:05Z")
     assert storage._normalize_compacted_at("2026-11-27T18:30:05Z") == expected
     assert storage._normalize_compacted_at("2026-11-27T10:30:05-08:00") == expected
-    for invalid in (None, "", "not-a-timestamp"):
+    for invalid in (
+        None,
+        "",
+        "not-a-timestamp",
+        "0001-01-01T00:00:00+01:00",
+        "9999-12-31T23:59:59-01:00",
+    ):
         dt_now, iso_now = storage._normalize_compacted_at(invalid)
         assert dt_now.tzinfo == UTC
         assert iso_now.endswith("Z")
+        assert abs((datetime.now(UTC) - dt_now).total_seconds()) < 10
 
 
 def test_agent_export_schema_permissions_and_room_level(
     make_context: ContextFactory, tmp_path: Path
 ) -> None:
-    """Agent exports follow schema v1, mode 0600, and _room for room-level sessions."""
+    """Agent exports use schema v1, 0600/0700 modes, and _room for room sessions."""
     ws = tmp_path / "workspace"
     written = _write(make_context(workspace_root=ws, parent_turn_id="turn-0"), ws)
     rel = written.relative_to(ws)
@@ -81,8 +88,14 @@ def test_agent_export_schema_permissions_and_room_level(
         "%21room%3Amindroom.chat",
         "%24thread-root",
     )
-    assert re.fullmatch(r"20261127T183005Z-[0-9a-f]{8}\.yaml", rel.name)
+    assert re.fullmatch(r"20261127T183005Z-[0-9a-f]{32}\.yaml", rel.name)
     assert stat.S_IMODE(written.stat().st_mode) == 0o600
+    for directory in (
+        ws / "compaction_exports",
+        ws / "compaction_exports" / "%21room%3Amindroom.chat",
+        ws / "compaction_exports" / "%21room%3Amindroom.chat" / "%24thread-root",
+    ):
+        assert stat.S_IMODE(directory.stat().st_mode) == 0o700
     assert yaml.safe_load(written.read_text(encoding="utf-8")) == {
         "version": 1,
         "compacted_at": "2026-11-27T18:30:05Z",
@@ -111,6 +124,7 @@ def test_agent_export_schema_permissions_and_room_level(
         "%21room%3Amindroom.chat",
         "_room",
     )
+    assert stat.S_IMODE(room_file.parent.stat().st_mode) == 0o700
     assert yaml.safe_load(room_file.read_text(encoding="utf-8"))["thread_id"] is None
 
 

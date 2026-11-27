@@ -36,7 +36,7 @@ def _normalize_compacted_at(value: str | None) -> tuple[datetime, str]:
     """Parse ``value`` into a UTC datetime and normalized ISO-8601 UTC string."""
     parsed: datetime | None = None
     if isinstance(value, str) and value.strip():
-        with suppress(ValueError):
+        with suppress(ValueError, OverflowError):
             dt = datetime.fromisoformat(value.strip())
             parsed = dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
     if parsed is None:
@@ -47,7 +47,7 @@ def _normalize_compacted_at(value: str | None) -> tuple[datetime, str]:
 def _relative_export_path(ctx: CompactionHookContext, timestamp: datetime) -> Path:
     room = _safe_path_segment(ctx.room_id)
     thread = "_room" if ctx.thread_id is None else _safe_path_segment(ctx.thread_id)
-    name = f"{timestamp.strftime('%Y%m%dT%H%M%SZ')}-{uuid4().hex[:8]}.yaml"
+    name = f"{timestamp.strftime('%Y%m%dT%H%M%SZ')}-{uuid4().hex}.yaml"
     if ctx.scope.kind == "team":
         return (
             Path("teams")
@@ -134,7 +134,9 @@ def write_compaction_export(
     payload = yaml.safe_dump(
         doc, default_flow_style=False, sort_keys=False, allow_unicode=True
     ).encode("utf-8")
-    write_file_within_root(root, relative_path, payload, file_mode=0o600)
+    write_file_within_root(
+        root, relative_path, payload, file_mode=0o600, dir_mode=0o700
+    )
     return root / relative_path
 
 

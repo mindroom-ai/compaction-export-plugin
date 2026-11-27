@@ -38,6 +38,7 @@ def _bool_setting(
             return False
     ctx.logger.warning(
         "Invalid boolean setting for compaction-export; using default",
+        **_log_fields(ctx),
         setting=key,
         default=default,
     )
@@ -71,7 +72,7 @@ def _export_sync(
 
 @hook(event=EVENT_COMPACTION_AFTER, name="compaction-export", timeout_ms=5000)
 async def export_compaction(ctx: CompactionHookContext) -> None:
-    """Persist each completed compaction to an immutable YAML file."""
+    """Persist each completed compaction to a collision-resistant snapshot file."""
     settings = ctx.settings or {}
     include_transcript = _bool_setting(
         settings, "include_transcript", default=False, ctx=ctx

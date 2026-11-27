@@ -152,7 +152,16 @@ async def test_string_and_invalid_boolean_settings(
             logger=logger,
         )
     )
-    logger.warning.assert_called_once()
+    logger.warning.assert_called_once_with(
+        "Invalid boolean setting for compaction-export; using default",
+        agent_name="coder",
+        scope_key="agent:coder",
+        room_id="!room:mindroom.chat",
+        thread_id="$thread-root",
+        correlation_id="corr-1",
+        setting="redact_secrets",
+        default=True,
+    )
     files = list((ws / "compaction_exports").rglob("*.yaml"))
     assert len(files) == 1
     doc = yaml.safe_load(files[0].read_text("utf-8"))

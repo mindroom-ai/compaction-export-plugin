@@ -10,11 +10,11 @@
   <img src="https://raw.githubusercontent.com/mindroom-ai/mindroom/main/assets/logo/logo-mark.svg" alt="MindRoom Logo" align="right" width="120" />
 </picture>
 
-A [MindRoom](https://github.com/mindroom-ai/mindroom) hook plugin that exports every completed conversation compaction (`pre_reply`, `mid_turn`, `run_local`, and provider-`native`) to an immutable YAML snapshot.
+A [MindRoom](https://github.com/mindroom-ai/mindroom) hook plugin that exports every completed conversation compaction (`pre_reply`, `mid_turn`, `run_local`, and provider-`native`) to a collision-resistant per-compaction YAML snapshot (timestamp + UUID).
 
 - **Workspace-local for agents:** agent compactions land inside each agent's own workspace under `compaction_exports/`, keeping per-agent history isolated and inspectable.
 - **Separate team archive:** team compactions write into this plugin's private state directory (`teams/<team>/...`), or can be disabled via settings.
-- **Redacted and safe by default:** summaries and optional transcripts run through MindRoom's secret redactor, and every write is atomic, mode `0600`, and symlink-confined.
+- **Redacted and safe by default:** summaries and optional transcripts run through MindRoom's secret redactor, and every write is atomic, mode `0600` in `0700` directories, and symlink-confined.
 
 ## Quick start
 
@@ -43,7 +43,7 @@ Needs MindRoom plugin API **1.40** or later.
 | Setting | Default | Description |
 |---------|---------|-------------|
 | `include_transcript` | `false` | When `true`, include the compacted `transcript` entries (`role`, `sender`, `display_name`, `text`) in each YAML file. |
-| `redact_secrets` | `true` | Pass `summary` and transcript `text` through `mindroom.plugin_api.redact_sensitive_text` before writing to disk. |
+| `redact_secrets` | `true` | Pass `summary` and transcript `text` through `mindroom.plugin_api.redact_sensitive_text` before writing to disk (fails closed to `[redaction failed]` for any single string exceeding 64 KiB). |
 | `export_team_compactions` | `true` | Export team-scoped compactions to `<plugin_state_root>/teams/...`. Set to `false` to skip team compactions silently. |
 
 Invalid boolean setting values log a warning and fall back to the safe default.
@@ -57,11 +57,11 @@ Invalid boolean setting values log a warning and fall back to the safe default.
 ## File layout
 
 - **Agent compactions:**
-  `<workspace_root>/compaction_exports/<room_id>/<thread_id_or__room>/<YYYYMMDDTHHMMSSZ>-<uuid8>.yaml`
+  `<workspace_root>/compaction_exports/<room_id>/<thread_id_or__room>/<YYYYMMDDTHHMMSSZ>-<uuid>.yaml`
 - **Team compactions** (when `export_team_compactions: true`):
-  `<plugin_state_root>/teams/<team_id>/<room_id>/<thread_id_or__room>/<YYYYMMDDTHHMMSSZ>-<uuid8>.yaml`
+  `<plugin_state_root>/teams/<team_id>/<room_id>/<thread_id_or__room>/<YYYYMMDDTHHMMSSZ>-<uuid>.yaml`
 
-Path segments are percent-encoded (`quote(value, safe="")` with `.`/`..` escaped to `%2E` and segments longer than 180 characters truncated with a SHA-256 suffix). Room-level sessions (`thread_id: null`) use `_room`, which cannot collide with encoded Matrix `$...` thread IDs (`%24...`). Each snapshot uses a UTC timestamp plus an 8-character random hex suffix so concurrent compactions produce distinct files.
+Path segments are percent-encoded (`quote(value, safe="")` with `.`/`..` escaped to `%2E` and segments longer than 180 characters truncated with a SHA-256 suffix). Room-level sessions (`thread_id: null`) use `_room`, which cannot collide with encoded Matrix `$...` thread IDs (`%24...`). Each snapshot uses a UTC timestamp plus a 32-character random UUID hex suffix (`uuid4().hex`) so concurrent compactions produce distinct files.
 
 If an agent compaction arrives without a resolved `workspace_root`, the hook logs a warning and skips it without writing to the team archive.
 
@@ -102,6 +102,7 @@ For provider-native encrypted checkpoints (such as OpenAI Responses encrypted co
 
 ## Security and failure handling
 
-- **Symlink confinement and atomicity:** every write calls `mindroom.plugin_api.write_file_within_root` anchored at `workspace_root` (or `state_root`) with the full relative path (`compaction_exports/...` or `teams/...`) and `file_mode=0o600`. Symlinks at `compaction_exports` or any child directory are refused via `O_NOFOLLOW`, and files are published atomically via temp file + rename.
-- **Redaction:** enabled by default (`redact_secrets: true`) on both `summary` and every `transcript[].text` line via MindRoom's `redact_sensitive_text`.
+- **Symlink confinement and atomicity:** every write calls `mindroom.plugin_api.write_file_within_root` anchored at `workspace_root` (or `state_root`) with the full relative path (`compaction_exports/...` or `teams/...`), `file_mode=0o600`, and `dir_mode=0o700`. Symlinks at `compaction_exports` or any child directory are refused via `O_NOFOLLOW`, and files are published atomically via temp file + rename.
+- **Redaction:** enabled by default (`redact_secrets: true`) on both `summary` and every `transcript[].text` line via MindRoom's `redact_sensitive_text`, which fails closed to `[redaction failed]` for any single string exceeding 64 KiB.
+- **Workspace visibility:** `<workspace>/compaction_exports/` is visible to the agent's own tools and sandbox; keep `redact_secrets: true` when enabling `include_transcript: true`.
 - **Non-blocking and fail-open:** serialization and file I/O run off the event loop via `asyncio.to_thread`. Unexpected export errors are caught and logged as warnings so a failed write never interrupts an agent turn.
