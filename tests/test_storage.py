@@ -76,11 +76,16 @@ def test_normalize_compacted_at_formats_and_fallback() -> None:
         assert abs((datetime.now(UTC) - dt_now).total_seconds()) < 10
 
 
+@pytest.mark.parametrize("inherit_setgid", [False, True], ids=["default", "setgid"])
 def test_agent_export_schema_permissions_and_room_level(
-    make_context: ContextFactory, tmp_path: Path
+    make_context: ContextFactory, tmp_path: Path, inherit_setgid: bool
 ) -> None:
-    """Agent exports use schema v1, 0600/0700 modes, and _room for room sessions."""
+    """Agent exports use schema v1, private modes, and _room for room sessions."""
     ws = tmp_path / "workspace"
+    if inherit_setgid:
+        ws.mkdir()
+        ws.chmod(0o700 | stat.S_ISGID)
+
     written = _write(make_context(workspace_root=ws, parent_turn_id="turn-0"), ws)
     rel = written.relative_to(ws)
     assert rel.parts[:3] == (
@@ -90,12 +95,6 @@ def test_agent_export_schema_permissions_and_room_level(
     )
     assert re.fullmatch(r"20261127T183005Z-[0-9a-f]{32}\.yaml", rel.name)
     assert stat.S_IMODE(written.stat().st_mode) == 0o600
-    for directory in (
-        ws / "compaction_exports",
-        ws / "compaction_exports" / "%21room%3Amindroom.chat",
-        ws / "compaction_exports" / "%21room%3Amindroom.chat" / "%24thread-root",
-    ):
-        assert stat.S_IMODE(directory.stat().st_mode) == 0o700
     assert yaml.safe_load(written.read_text(encoding="utf-8")) == {
         "version": 1,
         "compacted_at": "2026-11-27T18:30:05Z",
@@ -124,8 +123,11 @@ def test_agent_export_schema_permissions_and_room_level(
         "%21room%3Amindroom.chat",
         "_room",
     )
-    assert stat.S_IMODE(room_file.parent.stat().st_mode) == 0o700
     assert yaml.safe_load(room_file.read_text(encoding="utf-8"))["thread_id"] is None
+
+    # Directories can inherit setgid from their parent; every other mode bit must match.
+    for directory in (*written.parents[:3], room_file.parent):
+        assert stat.S_IMODE(directory.stat().st_mode) & ~stat.S_ISGID == 0o700
 
 
 def test_native_encrypted_and_plaintext_checkpoints(
